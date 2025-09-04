@@ -10,13 +10,14 @@ export const canvasReady = writable(false)
 export const dataReady = writable(false)
 
 const defaultSchema = 'http'
-const defaultHost = 'localhost'
+// const defaultHost = 'localhost'
+const defaultHost = '10.151.20.197'
 const defaultPort = 42001
 
 const currentURL = window.location.href
 const appURL = new URL(currentURL)
 const appSchema = appURL.protocol.replace(/:/g,'') || defaultSchema
-const appHost = appURL.hostname || defaultHost
+const appHost = defaultHost || appURL.hostname
 const appPort = process.env.NODE_ENV === 'development'? defaultPort : parseInt(appURL.port) || ((appSchema === 'https:') ? 443 : 80) || defaultPort
 
 class ApiSchema {
