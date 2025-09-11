@@ -5,7 +5,9 @@ export enum States {
     EditingZone,
     DeletingZoneCanvas,
     DeletingZoneMap,
-    PickPolygon
+    PickPolygon,
+    AddingEntryCanvas,
+    AddingExitCanvas,
 }
 
 export enum SubscriberState {

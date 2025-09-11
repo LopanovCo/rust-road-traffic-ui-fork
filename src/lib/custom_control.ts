@@ -8,7 +8,10 @@ import { getObjectSizeWithStroke } from './utils'
 export enum CUSTOM_CONTROL_TYPES {
     LINE_CONTROL = 'lineControl',
     CHANGE_DIRECTION_CONTROL = 'changeDirectionControl',
-    DELETE_VIRTUAL_LINE_CONTROL = 'deleteVirtualLineControl'
+    DELETE_VIRTUAL_LINE_CONTROL = 'deleteVirtualLineControl',
+    EDIT_CONTROL = 'editControl',
+    REVERSE_CONTROL = 'reverseControl',
+    DROP_CONTROL = 'dropControl',
 }
 
 export const anchorWrapper = function (anchorIndex: number, fn: any) {
@@ -90,6 +93,28 @@ export const actionHandler = function (eventData: TPointerEvent, transform: any,
                 left: transformedPoint.x,
                 top: transformedPoint.y
             });
+        }
+
+        // Update directionVector
+        if (polygon.current_points.length > 1 && polygon.directionVector) {
+            const A = {
+                x: polygon.current_points[0].x,
+                y: polygon.current_points[0].y,
+            }
+            const B = {
+                x: polygon.current_points[1].x,
+                y: polygon.current_points[1].y,
+            }
+            const L = Math.pow( Math.pow(B.x - A.x, 2) + Math.pow( B.y - A.y ,2) , 0.5)
+            const normal = {
+                x: (B.y - A.y) / L,
+                y: (A.x - B.x) / L
+            }
+
+            polygon.directionVector.left = ( (A.x + B.x) / 2 ) + 14 * normal.x;
+            polygon.directionVector.top = ( (A.y + B.y) / 2 ) + 14 * normal.y;
+            polygon.directionVector.rotate( Math.atan2(normal.y, normal.x) * 180 / Math.PI );
+            polygon.directionVector.setCoords();            
         }
     }
 

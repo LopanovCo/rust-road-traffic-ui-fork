@@ -1,4 +1,5 @@
 <script lang="ts">
+
     import { onMount, onDestroy } from 'svelte'
 	import type { Unsubscriber } from 'svelte/store';
     import MapComponent from '../components/MapComponent.svelte'
@@ -6,42 +7,61 @@
     import Switchers from '../components/Switchers.svelte'
     import ConfigurationStorage from '../components/ConfigurationStorage.svelte';
     import Toolbar from '../components/Toolbar.svelte';
-    import { state, canvasReady, dataReady, canvasState, apiUrlStore, changeAPI } from '../store/state.js'
+    import { state, canvasReady, dataReady, canvasState, apiUrlStore, changeAPI,  } from '../store/state.js'
     import { type DrawCreateEvent, type DrawUpdateEvent } from "@mapbox/mapbox-gl-draw"
     import { dataStorage, addZoneFeature, updateDataStorage, clearDataStorage, resetZoneSpatialInfo } from '../store/data_storage'
     import { map, draw } from '../store/map'
     import { EMPTY_POLYGON_RGB } from '../lib/gl_draw_styles.js'
     import { DeleteClickedZone } from '../lib/custom_delete.js'
 	import type { Polygon } from 'geojson';
-	import { type FabricCanvasWrap, drawCanvasPolygons } from '$lib/custom_canvas';
+	import { type FabricCanvasWrap, drawCanvasPolygons, deleteZoneFromCanvas } from '$lib/custom_canvas';
 	import type { ZoneFeature, ZonesCollection } from '$lib/zones';
 	import { saveTOML } from '$lib/rest_api_mutations';
 	import { States, SubscriberState } from '$lib/states';
     import "../style.css";
+    import { trash } from '$lib/cursors';
     
     const { apiURL } = apiUrlStore
     let initialAPIURL = $apiURL
 
     let isDragging = false;
-    let leftPanelWidth = 50;
+    // let leftPanelWidth = 50;
+    let leftPanelWidth = 100;
     let startX = 0;
     let startWidth = 0;
 
     let isHorizontalDragging = false;
-    let topPanelHeight = 80;
+    // let topPanelHeight = 80;
+    let topPanelHeight = 100;
     let startY = 0;
     let startHeight = 0;
 
     let stateVariable: States;
-    state.subscribe((value) => stateVariable = value)
+    state.subscribe((value) => {
+        if ($canvasState) {
+            if (value === States.DeletingZoneCanvas)
+                $canvasState.hoverCursor = trash;
+            else
+                $canvasState.hoverCursor = 'all-scroll';
+        }
+        stateVariable = value
+    })
 
 	const title = 'Rust Road Traffic UI'
     
     let mapComponent: any
     let unsubscribeCanvas: Unsubscriber
     let unsubscribeGeoData: Unsubscriber
-    $: canvasFocused = (stateVariable === States.AddingZoneCanvas || stateVariable === States.DeletingZoneCanvas)
-    $: mapFocused = (stateVariable === States.AddingZoneMap || stateVariable === States.DeletingZoneMap)
+
+    let canvasFocused = false;
+    let mapFocused = false;
+
+    $: {
+        canvasFocused = (stateVariable === States.AddingZoneCanvas || stateVariable === States.DeletingZoneCanvas)
+    }
+    $: {
+        mapFocused = (stateVariable === States.AddingZoneMap || stateVariable === States.DeletingZoneMap)
+    }
     $: dataStorageFiltered = [...$dataStorage].filter((element)=> {
         return (element[1].id && element[1].properties.spatial_object_id)
     })
@@ -109,13 +129,14 @@
                     $canvasState.remove(contour);
                 })
             }
-            $draw.deleteAll()
+            // $draw.deleteAll()
             initSubscribers(SubscriberState.ReInit)
         }
     })
 
     onMount(() => {
         console.log('Mounted page')
+
         initSubscribers(SubscriberState.Init)
 
         // Override DeleteClickedZone click event
@@ -138,27 +159,27 @@
             return
         }
         
-        mapComponent.attachDraw($draw)
-        $map.on("draw.create", function(e: DrawCreateEvent) {
-            e.features[0].properties = {
-                color_rgb_str: EMPTY_POLYGON_RGB,
-            }
-            $draw.add(e.features[0])
-            state.set(States.Waiting);
-        })
+        // mapComponent.attachDraw($draw)
+        // $map.on("draw.create", function(e: DrawCreateEvent) {
+        //     e.features[0].properties = {
+        //         color_rgb_str: EMPTY_POLYGON_RGB,
+        //     }
+        //     $draw.add(e.features[0])
+        //     state.set(States.Waiting);
+        // })
 
-        $map.on("draw.update", function(e: DrawUpdateEvent) {
-            const mapTargetFeature = e.features[0]
-            const spatialID = mapTargetFeature.id as string
-            let mustUpdateSpatial = [...$dataStorage].find((f) => f[1].properties.spatial_object_id === spatialID)?.[1]
-            if (!mustUpdateSpatial) {
-                console.warn(`Spatial ID '${spatialID}' not found in datastorage. Ignoring...`)
-                return
-            }
-            const spatialPolygon = mapTargetFeature.geometry as Polygon // @todo: Do we need type check?
-            mustUpdateSpatial.geometry.coordinates = spatialPolygon.coordinates
-            updateDataStorage(mustUpdateSpatial.id, mustUpdateSpatial)
-        })
+        // $map.on("draw.update", function(e: DrawUpdateEvent) {
+        //     const mapTargetFeature = e.features[0]
+        //     const spatialID = mapTargetFeature.id as string
+        //     let mustUpdateSpatial = [...$dataStorage].find((f) => f[1].properties.spatial_object_id === spatialID)?.[1]
+        //     if (!mustUpdateSpatial) {
+        //         console.warn(`Spatial ID '${spatialID}' not found in datastorage. Ignoring...`)
+        //         return
+        //     }
+        //     const spatialPolygon = mapTargetFeature.geometry as Polygon // @todo: Do we need type check?
+        //     mustUpdateSpatial.geometry.coordinates = spatialPolygon.coordinates
+        //     updateDataStorage(mustUpdateSpatial.id, mustUpdateSpatial)
+        // })
     });
 
     onDestroy(() => {
@@ -170,11 +191,18 @@
         unsubApiChange()
     });
 
-    function keyPress(e: KeyboardEvent) { 
+    function keyPress(e: KeyboardEvent) {
+
         if (e.key === "Escape") {
             resetCurrentCanvasDrawing($canvasState)
-            $draw.changeMode('simple_select')
             state.set(States.Waiting)
+            $draw.changeMode('simple_select')
+        }
+        
+        if (e.key === "Delete" && $canvasState && $canvasState._selected) {
+
+            deleteZoneFromCanvas($canvasState, $canvasState._selected.unid);
+
         }
     }
 
@@ -183,6 +211,10 @@
             console.warn('No canvas provided to reset current drawing')
             return;
         }
+
+        extendedCanvas.hoverCursor = 'all-scroll';
+        extendedCanvas.discardActiveObject();
+
         extendedCanvas.contourTemporary.forEach((value) => {
             extendedCanvas.remove(value)
         })
@@ -192,16 +224,20 @@
         extendedCanvas.contourTemporary = []
         extendedCanvas.contourNotationTemporary = []
         extendedCanvas.contourFinalized = []
+        extendedCanvas.renderAll()
     }
 
-    const stateAddToCanvas = () => {
-        if (stateVariable !== States.AddingZoneCanvas) {
-            state.set(States.AddingZoneCanvas)
+    const stateAddToCanvas = (stateVal: States) => {
+
+        if (stateVariable !== stateVal ) {
+            state.set(stateVal)
+            resetCurrentCanvasDrawing($canvasState);
             $draw.changeMode('draw_restricted_polygon');
         } else {
             state.set(States.Waiting)
             $draw.changeMode('simple_select');
         }
+
     }
 
     const stateAddToMap = () => {
@@ -216,7 +252,8 @@
 
     const stateDelFromCanvas = () => {
         if (stateVariable !== States.DeletingZoneCanvas) {
-            state.set(States.DeletingZoneCanvas)
+            resetCurrentCanvasDrawing($canvasState);
+            state.set(States.DeletingZoneCanvas);
         } else {
             state.set(States.Waiting)
         }
@@ -299,7 +336,7 @@
     <div id="main_workspace" style="grid-template-columns: {leftPanelWidth}% 2px {100 - leftPanelWidth}%;">
         <div id="left_workspace" style="grid-template-rows: {topPanelHeight}% 2px {100 - topPanelHeight}%;">
             <CanvasComponent klass={!canvasFocused && mapFocused ? 'blurred noselect' : ''}/>
-            <div class="horizontal-splitter" 
+            <!-- <div class="horizontal-splitter" 
                 class:dragging={isHorizontalDragging}
                 on:mousedown={startHorizontalDrag}
                 role="slider"
@@ -310,17 +347,17 @@
                 aria-valuenow={topPanelHeight}
                 >
                 <div class="horizontal-splitter-handle">
-                    <div></div> <!-- top line -->
-                    <div></div> <!-- center line -->
-                    <div></div> <!-- bottom line -->
+                    <div></div>
+                    <div></div>
+                    <div></div>
                 </div>
-            </div>
-            <ConfigurationStorage dataReady={dataReady} data={dataStorageFiltered} klass={!($canvasReady) || (canvasFocused || mapFocused) ? 'blurred noselect' : ''}/>
+            </div> -->
+            <!-- <ConfigurationStorage dataReady={dataReady} data={dataStorageFiltered} klass={!($canvasReady) || (canvasFocused || mapFocused) ? 'blurred noselect' : ''}/>
             <div class="overlay" style="{!canvasFocused && mapFocused ? 'display: block;' : 'display: none;'}">
                 Press ESC to cancel '{cancelActionText !== undefined? cancelActionText : cancelActionUnexpected}' mode
-            </div>
+            </div> -->
         </div>
-        <div class="splitter" 
+        <!-- <div class="splitter" 
             class:dragging={isDragging}
             on:mousedown={startDrag}
             role="slider"
@@ -331,17 +368,17 @@
             aria-valuenow={leftPanelWidth}
             >
             <div class="splitter-handle">
-                <div></div> <!-- left line -->
-                <div></div> <!-- center line -->
-                <div></div> <!-- right line -->
+                <div></div>
+                <div></div>
+                <div></div>
             </div>
-        </div>
-        <div id="right_workspace">
+        </div> -->
+        <!-- <div id="right_workspace">
             <MapComponent bind:this={mapComponent} klass={!($canvasReady) || (canvasFocused && !mapFocused) ? 'blurred noselect' : ''}/>
             <div class="overlay" style="{canvasFocused && !mapFocused ? 'display: block;' : 'display: none;'}">
                 Press ESC to cancel '{cancelActionText !== undefined? cancelActionText : cancelActionUnexpected}' mode
             </div>
-        </div>
+        </div> -->
     </div>
 </div>
 

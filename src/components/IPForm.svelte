@@ -15,6 +15,7 @@
     $: isValidURL = isValidProtocol && isValidHost && isValidPort
 
     const changeAddr = () => {
+
         if (initialAPIURL !== $apiURL) {
             changeAPI.set($apiURL)
             initialAPIURL = $apiURL

@@ -46,12 +46,12 @@
                         <IPForm />
                     </div>
                 </div>
-                <div class="form-section">
+                <!-- <div class="form-section">
                     <h4>Visual Styles</h4>
                     <div class="form-wrapper">
                         <StylesForm />
                     </div>
-                </div>
+                </div> -->
             </div>
         </div>
     {/if}

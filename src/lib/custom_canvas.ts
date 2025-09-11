@@ -16,6 +16,10 @@ import { anchorWrapper, polygonPositionHandler, actionHandler } from "./custom_c
 import { CUSTOM_CONTROL_TYPES } from "./custom_control";
 import { lineControl } from '$lib/custom_control_zone.js';
 import { changeDirectionControl, deleteVirtualLineControl } from '$lib/custom_control_line.js';
+import { editControl, reverseControl, dropControl } from '$lib/custom_control_gate.js';
+
+import { dataStorage, deattachCanvasFromSpatial, deleteFromDataStorage } from '../store/data_storage.js';
+import { draw } from '../store/map.js';
 
 // Extend Canvas with custom properties
 export interface FabricCanvasWrap extends Canvas {
@@ -25,6 +29,7 @@ export interface FabricCanvasWrap extends Canvas {
     contourTemporary: Array<Line>;
     contourNotationTemporary: Array<FabricText>;
     contourFinalized: Array<ContourPoint>;
+    _selected: CustomPolygon | null;
 }
 
 type PartialCanvasOptions = Partial<CanvasOptions>;
@@ -35,6 +40,7 @@ export class ExtendedCanvas extends Canvas implements FabricCanvasWrap {
     contourTemporary: Array<Line>;
     contourNotationTemporary: Array<FabricText>;
     contourFinalized: Array<ContourPoint>;
+    _selected: CustomPolygon | null;
     constructor(element: string | HTMLCanvasElement, options?: PartialCanvasOptions) {
         super(element, options);
         this.scaleWidth = 1;
@@ -42,22 +48,26 @@ export class ExtendedCanvas extends Canvas implements FabricCanvasWrap {
         this.contourTemporary = new Array<Line>()
         this.contourNotationTemporary = new Array<FabricText>()
         this.contourFinalized = new Array<ContourPoint>()
+        this._selected = null;
     }
-    editContour(contour: Polygon): void {
-        this.setActiveObject(contour);
+    editContour(contour: Polygon, setActiveObject: Boolean = true): void {
+        if (setActiveObject) this.setActiveObject(contour);
         //@ts-ignore
         contour.edit = !contour.edit;
         //@ts-ignore
         if (contour.edit) {
             // Disable bounding box (selection outline)
             contour.set('hasBorders', false);
-            contour.setControlsVisibility({
-                bl: false, br: false, mb: false, ml: false, 
-                mr: false, mt: false, tl: false, tr: false, mtr: false
-            });
+            // contour.setControlsVisibility({
+            //     bl: false, br: false, mb: false, ml: false, 
+            //     mr: false, mt: false, tl: false, tr: false, mtr: false
+            // });
             contour.setControlVisible(CUSTOM_CONTROL_TYPES.LINE_CONTROL, false);
             contour.setControlVisible(CUSTOM_CONTROL_TYPES.CHANGE_DIRECTION_CONTROL, false);
             contour.setControlVisible(CUSTOM_CONTROL_TYPES.DELETE_VIRTUAL_LINE_CONTROL, false);
+            contour.setControlVisible(CUSTOM_CONTROL_TYPES.EDIT_CONTROL, false)
+            contour.setControlVisible(CUSTOM_CONTROL_TYPES.REVERSE_CONTROL, false)
+            contour.setControlVisible(CUSTOM_CONTROL_TYPES.DROP_CONTROL, false)
             // Show vertex controls
             if (contour instanceof CustomPolygon && contour.points) {
                 contour.points.forEach((_, index) => {
@@ -71,13 +81,16 @@ export class ExtendedCanvas extends Canvas implements FabricCanvasWrap {
         } else {
             // Re-enable bounding box (selection outline)
             contour.set('hasBorders', true);
-            contour.setControlsVisibility({
-                bl: true, br: true, mb: true, ml: true, 
-                mr: true, mt: true, tl: true, tr: true, mtr: true
-            });
-            contour.setControlVisible(CUSTOM_CONTROL_TYPES.LINE_CONTROL, true);
+            // contour.setControlsVisibility({
+            //     bl: true, br: true, mb: true, ml: true, 
+            //     mr: true, mt: true, tl: true, tr: true, mtr: true
+            // });
+            contour.setControlVisible(CUSTOM_CONTROL_TYPES.LINE_CONTROL, false);
             contour.setControlVisible(CUSTOM_CONTROL_TYPES.CHANGE_DIRECTION_CONTROL, false);
             contour.setControlVisible(CUSTOM_CONTROL_TYPES.DELETE_VIRTUAL_LINE_CONTROL, false);
+            contour.setControlVisible(CUSTOM_CONTROL_TYPES.EDIT_CONTROL, true)
+            contour.setControlVisible(CUSTOM_CONTROL_TYPES.REVERSE_CONTROL, true)
+            contour.setControlVisible(CUSTOM_CONTROL_TYPES.DROP_CONTROL, true)
             // Hide vertex controls
             if (contour instanceof CustomPolygon && contour.points) {
                 contour.points.forEach((_, index) => {
@@ -99,25 +112,30 @@ export interface ContourPoint {
 export interface ContourWrap {
     inner: Polygon,
     unid: string,
-    notation: FabricText[]
-    current_points?: Point[] | undefined
-    virtual_line?: CustomLineGroup | undefined
+    notation: FabricText[],
+    directionVector: FabricText | undefined,
+    current_points?: Point[] | undefined,
+    virtual_line?: CustomLineGroup | undefined,
 }
 
 export class CustomPolygon extends Polygon implements ContourWrap {
     inner: Polygon
     unid: string;
     notation: FabricText[];
-    current_points?: Point[] | undefined
-    virtual_line?: CustomLineGroup | undefined
+    directionVector: FabricText | undefined;
+    current_points?: Point[] | undefined;
+    virtual_line?: CustomLineGroup | undefined;
+    edit: Boolean;
     constructor(points: Point[], options?: Partial<TOptions<FabricObjectProps>>) {
         super(points, options);
         // Initialize additional properties
         this.unid = '';
         this.notation = [];
+        this.directionVector = undefined;
         this.inner = this
         this.current_points = []
         this.virtual_line = undefined
+        this.edit = false;
     }
 }
 
@@ -138,12 +156,28 @@ export const makeContour = (coordinates: any, color = getRandomRGB()): CustomPol
         stroke: color,
         strokeWidth: 3,
         objectCaching: false,
-        shadow: shadow
+        shadow: shadow,
+        lockScalingX: true,  // запрещает изменение ширины
+        lockScalingY: true,  // запрещает изменение высоты
+        lockRotation: true,  // запрещает поворот
+        hasControls: true,
     })
     contour.set({
         left: left,
         top: top,
     })
+
+    contour.setControlsVisibility({
+        mt: false, // верхний центр — масштабирование по вертикали
+        mb: false, // нижний центр
+        ml: false, // левый центр
+        mr: false, // правый центр
+        tl: false, // верхний левый угол
+        tr: false, // верхний правый угол
+        bl: false, // нижний левый угол
+        br: false, // нижний правый угол
+        mtr: false // контрол поворота
+    });
 
     const denotedVertices = new Array<FabricText>()
     const textShadow = new Shadow({
@@ -167,6 +201,29 @@ export const makeContour = (coordinates: any, color = getRandomRGB()): CustomPol
         denotedVertices.push(vertexTextObject)
     })
 
+    if (coordinates && coordinates.length > 1) {
+
+        const L = Math.pow( Math.pow(coordinates[1].x - coordinates[0].x, 2) + Math.pow( coordinates[1].y - coordinates[0].y ,2) , 0.5)
+        const normal = {
+            x: (coordinates[1].y - coordinates[0].y) / L,
+            y: (coordinates[0].x - coordinates[1].x) / L
+        }
+        
+        contour.directionVector = new FabricText('➜', {
+            left: ( (coordinates[0].x + coordinates[1].x) / 2 ) + 14 * normal.x,
+            top: ( (coordinates[0].y + coordinates[1].y) / 2 ) + 14 * normal.y,
+            fontSize: 24,
+            fontFamily: 'Roboto',
+            fill: color,
+            selectable: false,
+            originX: 'center',
+            originY: 'center',
+        });
+
+        contour.directionVector.rotate( Math.atan2(normal.y, normal.x) * 180 / Math.PI );
+
+    }
+
     contour.current_points = contour.points.map(p => new Point(p.x, p.y));
     contour.unid = '00000000-0000-0000-0000-000000000000'
     contour.notation = denotedVertices
@@ -179,9 +236,15 @@ export function prepareContour(contourFinalized: any, state: Writable<States>, s
     contour.controls[CUSTOM_CONTROL_TYPES.LINE_CONTROL] = lineControl;
     contour.controls[CUSTOM_CONTROL_TYPES.CHANGE_DIRECTION_CONTROL] = changeDirectionControl;
     contour.controls[CUSTOM_CONTROL_TYPES.DELETE_VIRTUAL_LINE_CONTROL] = deleteVirtualLineControl;
-    contour.setControlVisible(CUSTOM_CONTROL_TYPES.LINE_CONTROL, true)
+    contour.controls[CUSTOM_CONTROL_TYPES.EDIT_CONTROL] = editControl;
+    contour.controls[CUSTOM_CONTROL_TYPES.REVERSE_CONTROL] = reverseControl;
+    contour.controls[CUSTOM_CONTROL_TYPES.DROP_CONTROL] = dropControl;
+    contour.setControlVisible(CUSTOM_CONTROL_TYPES.LINE_CONTROL, false)
     contour.setControlVisible(CUSTOM_CONTROL_TYPES.CHANGE_DIRECTION_CONTROL, false)
     contour.setControlVisible(CUSTOM_CONTROL_TYPES.DELETE_VIRTUAL_LINE_CONTROL, false)
+    contour.setControlVisible(CUSTOM_CONTROL_TYPES.EDIT_CONTROL, true)
+    contour.setControlVisible(CUSTOM_CONTROL_TYPES.REVERSE_CONTROL, true)
+    contour.setControlVisible(CUSTOM_CONTROL_TYPES.DROP_CONTROL, true)
 
     // Pre-define vertex controls (hidden by default)
     if (contour.points) {
@@ -202,6 +265,33 @@ export function prepareContour(contourFinalized: any, state: Writable<States>, s
 
     contour.inner.on('mousedown', contourMouseDownEventWrapper(state, storage, updateDataStorageFn))
     contour.inner.on('modified', contourModifiedEventWrapper(storage, updateDataStorageFn))
+    
+    contour.inner.on('moving', (e) => {
+        const fbCanvas = e?.transform?.target?.canvas;
+        const notation = e?.transform?.target?.notation;
+        const directionVector = e?.transform?.target?.directionVector;
+        const dX = e?.e?.movementX;
+        const dY = e?.e?.movementY;
+
+        if (!fbCanvas || dX === undefined || dY === undefined)
+            return;
+
+        if ( notation)
+            notation.forEach( text => {
+                text.left = text.left + dX;
+                text.top = text.top + dY;
+                text.setCoords();
+            });
+        
+        if (directionVector) {
+            directionVector.left = directionVector.left + dX;
+            directionVector.top = directionVector.top + dY;
+            directionVector.setCoords();            
+        }
+
+        fbCanvas.renderAll();
+    });
+
     if (init_virtual_lines_events) {
         contour.inner.on('virtial_line:created', customEventCreatedForVirtualLine(storage, updateDataStorageFn))
         contour.inner.on('virtial_line:modified', customEventModifiedForVirtualLine(storage, updateDataStorageFn))
@@ -363,6 +453,7 @@ function contourMouseDownEventWrapper(state: Writable<States>, storage: Writable
         // Handle right-click
         // Turn on "Edit" mode
         if (options.e instanceof MouseEvent && options.e.button === 2) {
+            targetExtendedCanvas.editContour(targetPolygon);
             const stateVal = get(state) // Bad practice, since it subscriber with instant unsubscribe
             if (stateVal != States.EditingZone) {
                 state.set(States.EditingZone);
@@ -385,7 +476,6 @@ function contourMouseDownEventWrapper(state: Writable<States>, storage: Writable
                 }) as [[number, number], [number, number], [number, number], [number, number]]
                 updateDataStorageFn(targetPolygon.unid, existingContour)
             }
-            targetExtendedCanvas.editContour(targetPolygon);
         }
     }
 }
@@ -432,6 +522,31 @@ function contourModifiedEventWrapper(storage: Writable<Map<string, Zone>>, updat
             }
             vertextNotation.set({ left: vertex.x, top: vertex.y })
         })
+
+        // Update directionVector
+        if (targetPolygon.directionVector && targetPolygon.current_points && targetPolygon.current_points.length > 1) {
+
+            const A = {
+                x: targetPolygon.current_points[0].x,
+                y: targetPolygon.current_points[0].y,
+            }
+            const B = {
+                x: targetPolygon.current_points[1].x,
+                y: targetPolygon.current_points[1].y,
+            }
+            const L = Math.pow( Math.pow(B.x - A.x, 2) + Math.pow( B.y - A.y ,2) , 0.5)
+            const normal = {
+                x: (B.y - A.y) / L,
+                y: (A.x - B.x) / L
+            }
+
+            targetPolygon.directionVector.left = ( (A.x + B.x) / 2 ) + 14 * normal.x;
+            targetPolygon.directionVector.top = ( (A.y + B.y) / 2 ) + 14 * normal.y;
+            targetPolygon.directionVector.rotate( Math.atan2(normal.y, normal.x) * 180 / Math.PI );
+            targetPolygon.directionVector.setCoords();
+
+        }
+
         let existingContour = get(storage).get(targetPolygon.unid);
         if (!existingContour) {
             console.error('No contour in datastorage. Event: modified. Options:', options)
@@ -469,4 +584,35 @@ export const drawCanvasPolygons = (extendedCanvas: FabricCanvasWrap, state: Writ
         })
         extendedCanvas.renderAll()
     })
+}
+
+export const colors = {
+    green: 'lightgreen',
+    red: 'red',
+}
+
+export const deleteZoneFromCanvas = (extendedCanvas: FabricCanvasWrap, zoneID: string) => {
+    extendedCanvas.getObjects().forEach((object) => {
+        if (object instanceof CustomPolygon && object.unid === zoneID) {
+            // FIX: The signature '(eventName: "mouseout"): void' of 'object.off' is deprecated.
+            object.off('mouseout');
+            object.off('mouseover');
+            object.off('mousedown');
+            object.off('modified');
+            object.off('virtial_line:created');
+            object.off('virtial_line:modified');
+            object.off('virtial_line:removed');
+            if (object.virtual_line) {
+                extendedCanvas.remove(object.virtual_line)
+            }
+            object.notation.forEach((textObject) => {
+                extendedCanvas.remove(textObject)
+            })
+            if (object.directionVector)
+                extendedCanvas.remove(object.directionVector)
+            extendedCanvas.remove(object)
+        }
+    })
+    deleteFromDataStorage(zoneID)
+    deattachCanvasFromSpatial(get(dataStorage), get(draw), zoneID)
 }

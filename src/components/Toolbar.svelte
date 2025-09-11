@@ -2,7 +2,7 @@
     import { state } from '../store/state.js';
     import { States } from '$lib/states.js';
     
-    export let onAddToCanvas: () => void;
+    export let onAddToCanvas: (states: States) => void;
     export let onDeleteFromCanvas: () => void;
     export let onAddToMap: () => void;
     export let onDeleteFromMap: () => void;
@@ -21,13 +21,17 @@
     
     <div class="toolbar-content">
         <div class="toolbar-group">
-            <div class="group-header">
+            
+            <div class="group-header" style="cursor: default; user-select: none;">
                 <div class="group-label">Canvas</div>
                 <div class="group-icon">
-                    <i class="material-icons">grid_on</i>
+                    <i style="font-size: 31px;" class="material-icons">grid_on</i>
                 </div>
             </div>
-            <button 
+
+            <div class="toolbar-separator" />
+
+            <!-- <button 
                 class="tool-btn"
                 class:active={stateVariable === States.AddingZoneCanvas}
                 on:click={onAddToCanvas}
@@ -44,12 +48,41 @@
             >
                 <i class="material-icons">delete</i>
                 {#if !collapsed}<span>Delete</span>{/if}
+            </button> -->
+
+            <button 
+                class="tool-btn"
+                class:active={stateVariable === States.AddingEntryCanvas}
+                title="Add entry to canvas"
+                on:click={() => onAddToCanvas(States.AddingEntryCanvas) }
+            >
+                <i class="material-icons">get_app</i>
+                {#if !collapsed}<span>Add entry</span>{/if}
             </button>
+            <button 
+                class="tool-btn"
+                class:active={stateVariable === States.AddingExitCanvas}
+                title="Add exit to canvas"
+                on:click={() => onAddToCanvas(States.AddingExitCanvas) }
+            >
+                <i class="material-icons">upload</i>
+                {#if !collapsed}<span>Add exit</span>{/if}
+            </button>
+            <button 
+                class="tool-btn danger"
+                class:active={stateVariable === States.DeletingZoneCanvas}
+                on:click={onDeleteFromCanvas}
+                title="Delete from canvas"
+            >
+                <i class="material-icons">delete</i>
+                {#if !collapsed}<span>Delete</span>{/if}
+            </button>
+            
         </div>
         
-        <div class="toolbar-separator"></div>
+        <!-- <div class="toolbar-separator"></div> -->
         
-        <div class="toolbar-group">
+        <!-- <div class="toolbar-group">
             <div class="group-header">
                 <div class="group-label">Map</div>
                 <div class="group-icon">
@@ -74,12 +107,12 @@
                 <i class="material-icons">location_off</i>
                 {#if !collapsed}<span>Delete</span>{/if}
             </button>
-        </div>
+        </div> -->
         
-        <div class="toolbar-separator"></div>
+        <div class="toolbar-separator" />
         
         <div class="toolbar-group">
-            <button class="tool-btn success" on:click={onSave} title="Save all changes">
+            <button class="tool-btn success" disabled on:click={onSave} title="Save all changes">
                 <i class="material-icons">save</i>
                 {#if !collapsed}<span>Save</span>{/if}
             </button>
@@ -238,14 +271,26 @@
     }
     
     .tool-btn.success {
-        background: var(--success-hover);
-        color: white;
-        border-color: var(--success-hover);
+
+        /* background: var(--success-hover); */
+        /* border-color: var(--success-hover); */
+        /* color: white; */
+        
+        background: var(--text-secondary);
+        border-color: var(--text-secondary);
+        color: var(--bg-secondary);
+        cursor: default;
+
     }
     
     .tool-btn.success:hover {
-        background: var(--success-hover);
-        border-color: var(--success-hover);
+    
+        /* background: var(--success-hover);
+        border-color: var(--success-hover); */
+
+        background: var(--text-secondary);
+        border-color: var(--text-secondary);
+    
     }
     
     .collapsed .tool-btn {
